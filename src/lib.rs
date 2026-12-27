@@ -151,7 +151,7 @@ pub fn desktop_main() -> eframe::Result<()> {
 #[unsafe(no_mangle)]
 fn android_main(app: android_activity::AndroidApp) {
     android_logger::init_once(
-        android_logger::Config::default().with_min_level(log::Level::Info),
+        android_logger::Config::default().with_max_level(log::LevelFilter::Info),
     );
     let app_clone = app.clone();
     let options = eframe::NativeOptions {
