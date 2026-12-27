@@ -65,6 +65,7 @@ name = "android.permission.POST_NOTIFICATIONS"
 
 [package.metadata.android.application]
 label = "PaperPlan"
+icon = "@mipmap/ic_launcher"
 theme = "@android:style/Theme.Material.Light.NoActionBar"
 
 [[package.metadata.android.application.activity]]
