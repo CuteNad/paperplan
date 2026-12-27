@@ -34,6 +34,16 @@ jobs:
       - name: Install cargo-apk2
         run: cargo install cargo-apk2 --locked
 
+      - name: Generate Android launcher icons from icon.svg
+        run: |
+           sudo apt-get update && sudo apt-get install -y librsvg2-bin
+           mkdir -p res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}
+           rsvg-convert -w 48  -h 48  icon.svg -o res/mipmap-mdpi/ic_launcher.png
+           rsvg-convert -w 72  -h 72  icon.svg -o res/mipmap-hdpi/ic_launcher.png
+           rsvg-convert -w 96  -h 96  icon.svg -o res/mipmap-xhdpi/ic_launcher.png
+           rsvg-convert -w 144 -h 144 icon.svg -o res/mipmap-xxhdpi/ic_launcher.png
+           rsvg-convert -w 192 -h 192 icon.svg -o res/mipmap-xxxhdpi/ic_launcher.png
+
       - name: Build & Sign APK
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
