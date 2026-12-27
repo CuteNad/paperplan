@@ -84,3 +84,10 @@ categories = ["android.intent.category.LAUNCHER"]
 name = ".PaperPlanActivity$ReminderReceiver"
 enabled = true
 exported = false
+
+[package.metadata.android]
+package = "com.paperplan.app"
+apk_name = "paperplan"
+build_targets = ["aarch64-linux-android"]
+java_sources = "java"
+resources = "res"
