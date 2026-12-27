@@ -1,11 +1,10 @@
 use chrono::{Duration, Local, NaiveTime, TimeZone};
 use eframe::egui;
-use egui::{
-    Color32, CornerRadius, Margin, Pos2, Rect, RichText, Sense, Stroke, Vec2,
-};
+use egui::{Color32, CornerRadius, Margin, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "android"))]
 use std::sync::mpsc;
 
 // --- Palet Warna Moe (Pink - Biru Pastel) ---
@@ -116,6 +115,7 @@ pub struct PaperPlanApp {
     show_reminder_panel: bool,
     confirm_delete: bool,
     toast_banner: Option<String>,
+    last_back_ms: i64,
     data_dir: PathBuf,
     textures: HashMap<String, egui::TextureHandle>,
     #[cfg(not(target_os = "android"))]
@@ -132,10 +132,10 @@ pub struct PaperPlanApp {
 pub fn desktop_main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-        .with_title("PaperPlan")
-        .with_app_id("paperplan")
-        .with_inner_size([440.0, 760.0])
-        .with_min_inner_size([340.0, 520.0]),
+            .with_title("PaperPlan")
+            .with_app_id("paperplan")
+            .with_inner_size([440.0, 760.0])
+            .with_min_inner_size([340.0, 520.0]),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
@@ -179,15 +179,15 @@ impl PaperPlanApp {
 
         #[cfg(target_os = "android")]
         let data_dir = android_app
-        .internal_data_path()
-        .unwrap_or_else(|| PathBuf::from("/data/local/tmp/paperplan"));
+            .internal_data_path()
+            .unwrap_or_else(|| PathBuf::from("/data/local/tmp/paperplan"));
 
         #[cfg(not(target_os = "android"))]
         let data_dir = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("paperplan");
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("paperplan");
 
         let _ = std::fs::create_dir_all(&data_dir);
         let notes = load_notes(&data_dir);
@@ -204,6 +204,7 @@ impl PaperPlanApp {
             show_reminder_panel: false,
             confirm_delete: false,
             toast_banner: None,
+            last_back_ms: 0,
             data_dir,
             textures: HashMap::new(),
             #[cfg(not(target_os = "android"))]
@@ -238,22 +239,22 @@ impl PaperPlanApp {
         }
         if let Ok(bytes) = std::fs::read(path)
             && let Ok(img) = image::load_from_memory(&bytes)
-            {
-                let img = if img.width() > 1080 || img.height() > 1080 {
-                    img.thumbnail(1080, 1080)
-                } else {
-                    img
-                };
-                let rgba = img.to_rgba8();
-                let size = [rgba.width() as usize, rgba.height() as usize];
-                let color_img = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-                let handle = ctx.load_texture(
-                    format!("paperplan:{path}"),
-                        color_img,
-                        egui::TextureOptions::LINEAR,
-                );
-                self.textures.insert(path.to_string(), handle);
-            }
+        {
+            let img = if img.width() > 1080 || img.height() > 1080 {
+                img.thumbnail(1080, 1080)
+            } else {
+                img
+            };
+            let rgba = img.to_rgba8();
+            let size = [rgba.width() as usize, rgba.height() as usize];
+            let color_img = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+            let handle = ctx.load_texture(
+                format!("paperplan:{path}"),
+                color_img,
+                egui::TextureOptions::LINEAR,
+            );
+            self.textures.insert(path.to_string(), handle);
+        }
     }
 
     fn poll_image_pick(&mut self, ctx: &egui::Context) {
@@ -262,14 +263,14 @@ impl PaperPlanApp {
             while let Ok((note_id, src_path)) = self.pick_rx.try_recv() {
                 if let Some(dest) = copy_image_to_data_dir(&self.data_dir, note_id, &src_path)
                     && let Some(note) = self.notes.iter_mut().find(|n| n.id == note_id)
-                    {
-                        remove_old_image(&note.image_path);
-                        let dest_str = dest.to_string_lossy().to_string();
-                        note.image_path = Some(dest_str.clone());
-                        note.updated_at = Local::now().timestamp();
-                        self.save_notes();
-                        self.ensure_texture(ctx, &dest_str);
-                    }
+                {
+                    remove_old_image(&note.image_path);
+                    let dest_str = dest.to_string_lossy().to_string();
+                    note.image_path = Some(dest_str.clone());
+                    note.updated_at = Local::now().timestamp();
+                    self.save_notes();
+                    self.ensure_texture(ctx, &dest_str);
+                }
             }
         }
 
@@ -311,16 +312,17 @@ impl PaperPlanApp {
                         } else {
                             format!("Pengingat: {}", note.title.trim())
                         };
+                        #[cfg(not(target_os = "android"))]
                         let body = first_preview_line(&note.body);
                         self.toast_banner = Some(title.clone());
 
                         #[cfg(not(target_os = "android"))]
                         std::thread::spawn(move || {
                             let _ = notify_rust::Notification::new()
-                            .appname("PaperPlan")
-                            .summary(&title)
-                            .body(&body)
-                            .show();
+                                .appname("PaperPlan")
+                                .summary(&title)
+                                .body(&body)
+                                .show();
                         });
                     } else {
                         any_pending = true;
@@ -336,6 +338,44 @@ impl PaperPlanApp {
             ctx.request_repaint_after(std::time::Duration::from_secs(1));
         }
     }
+
+    fn handle_back_navigation(&mut self, ctx: &egui::Context) {
+        let mut want_back = ctx.input(|i| {
+            i.key_pressed(egui::Key::BrowserBack) || i.key_pressed(egui::Key::Escape)
+        });
+
+        #[cfg(target_os = "android")]
+        if android_consume_back_pressed(&self.android_app) {
+            want_back = true;
+        }
+
+        if want_back {
+            let now_ms = Local::now().timestamp_millis();
+            if now_ms - self.last_back_ms > 250 {
+                self.last_back_ms = now_ms;
+                if self.show_bg_panel || self.show_reminder_panel || self.confirm_delete {
+                    self.show_bg_panel = false;
+                    self.show_reminder_panel = false;
+                    self.confirm_delete = false;
+                } else if self.active_note_id.is_some() {
+                    self.active_note_id = None;
+                    self.save_notes();
+                } else {
+                    #[cfg(target_os = "android")]
+                    android_move_app_to_back(&self.android_app);
+                }
+            }
+        }
+
+        #[cfg(target_os = "android")]
+        android_set_in_sub_view(
+            &self.android_app,
+            self.active_note_id.is_some()
+                || self.show_bg_panel
+                || self.show_reminder_panel
+                || self.confirm_delete,
+        );
+    }
 }
 
 impl eframe::App for PaperPlanApp {
@@ -347,57 +387,95 @@ impl eframe::App for PaperPlanApp {
         let ctx = ui.ctx().clone();
         self.poll_image_pick(&ctx);
         self.check_reminders(&ctx);
+        self.handle_back_navigation(&ctx);
 
         // Preload semua gambar note yang aktif
         let paths: Vec<String> = self
-        .notes
-        .iter()
-        .filter_map(|n| n.image_path.clone())
-        .collect();
+            .notes
+            .iter()
+            .filter_map(|n| n.image_path.clone())
+            .collect();
         for p in paths {
             self.ensure_texture(&ctx, &p);
         }
 
-        let panel_frame = egui::Frame::NONE
-        .fill(BG_CANVAS)
-        .inner_margin(Margin::symmetric(14, 12));
+        #[cfg(target_os = "android")]
+        let (insets_px, ppp) = (
+            android_get_safe_insets_px(&self.android_app),
+            ctx.pixels_per_point().max(1.0),
+        );
+        #[cfg(not(target_os = "android"))]
+        let (insets_px, ppp) = ([0.0_f32; 4], 1.0_f32);
+
+        let vp = ctx.viewport_rect();
+        let cr = ctx.content_rect();
+        let already_top = (cr.top() - vp.top()).max(0.0);
+        let already_bottom = (vp.bottom() - cr.bottom()).max(0.0);
+        let already_left = (cr.left() - vp.left()).max(0.0);
+        let already_right = (vp.right() - cr.right()).max(0.0);
+
+        let top_inset = (insets_px[0] / ppp).max(already_top);
+        let bottom_inset = (insets_px[1] / ppp).max(already_bottom);
+        let left_inset = (insets_px[2] / ppp).max(already_left);
+        let right_inset = (insets_px[3] / ppp).max(already_right);
 
         egui::CentralPanel::default()
-        .frame(panel_frame)
-        .show(ui, |ui| {
-            if let Some(banner) = self.toast_banner.clone() {
-                egui::Frame::NONE
-                .fill(PINK_SOFT)
-                .stroke(Stroke::new(1.2, PINK_ACCENT))
-                .corner_radius(14)
-                .inner_margin(Margin::symmetric(12, 8))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        draw_bell_icon(ui, 15.0, PINK_ACCENT);
-                        ui.label(
-                            RichText::new(banner).color(TEXT_MAIN).strong().size(13.5),
-                        );
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                                       |ui| {
-                                           if pill_button(ui, "Oke!", BLUE_ACCENT, Color32::WHITE)
-                                               .clicked()
-                                               {
-                                                   self.toast_banner = None;
-                                               }
-                                       },
-                        );
-                    });
-                });
-                ui.add_space(8.0);
-            }
+            .frame(egui::Frame::NONE.fill(BG_CANVAS))
+            .show(ui, |ui| {
+                let full = ui.max_rect();
+                let safe = Rect::from_min_max(
+                    Pos2::new(
+                        full.left() + 14.0 + left_inset,
+                        full.top() + 10.0 + top_inset,
+                    ),
+                    Pos2::new(
+                        (full.right() - 14.0 - right_inset).max(full.left() + 120.0),
+                        (full.bottom() - 10.0 - bottom_inset).max(full.top() + 120.0),
+                    ),
+                );
 
-            if let Some(active_id) = self.active_note_id {
-                self.render_editor(ui, active_id);
-            } else {
-                self.render_home(ui);
-            }
-        });
+                ui.scope_builder(egui::UiBuilder::new().max_rect(safe), |ui| {
+                    ui.set_clip_rect(safe.expand(2.0));
+
+                    if let Some(banner) = self.toast_banner.clone() {
+                        egui::Frame::NONE
+                            .fill(PINK_SOFT)
+                            .stroke(Stroke::new(1.2, PINK_ACCENT))
+                            .corner_radius(14)
+                            .inner_margin(Margin::symmetric(12, 8))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    draw_bell_icon(ui, 15.0, PINK_ACCENT);
+                                    ui.label(
+                                        RichText::new(banner).color(TEXT_MAIN).strong().size(13.5),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if pill_button(
+                                                ui,
+                                                "Oke!",
+                                                BLUE_ACCENT,
+                                                Color32::WHITE,
+                                            )
+                                            .clicked()
+                                            {
+                                                self.toast_banner = None;
+                                            }
+                                        },
+                                    );
+                                });
+                            });
+                        ui.add_space(8.0);
+                    }
+
+                    if let Some(active_id) = self.active_note_id {
+                        self.render_editor(ui, active_id);
+                    } else {
+                        self.render_home(ui);
+                    }
+                });
+            });
     }
 }
 
@@ -422,16 +500,16 @@ impl PaperPlanApp {
                         Note {
                             id,
                             title: String::new(),
-                                      body: String::new(),
-                                      pinned: false,
-                                      theme: NoteTheme::SakuraMilk,
-                                      image_path: None,
-                                      reminder_enabled: false,
-                                      reminder_hour: (now.format("%H").to_string().parse::<u8>().unwrap_or(8) + 1) % 24,
-                                      reminder_minute: 0,
-                                      reminder_trigger_ms: None,
-                                      reminder_fired: false,
-                                      updated_at: now.timestamp(),
+                            body: String::new(),
+                            pinned: false,
+                            theme: NoteTheme::SakuraMilk,
+                            image_path: None,
+                            reminder_enabled: false,
+                            reminder_hour: (now.format("%H").to_string().parse::<u8>().unwrap_or(8) + 1) % 24,
+                            reminder_minute: 0,
+                            reminder_trigger_ms: None,
+                            reminder_fired: false,
+                            updated_at: now.timestamp(),
                         },
                     );
                     self.active_note_id = Some(id);
@@ -447,29 +525,29 @@ impl PaperPlanApp {
 
         // Search bar tipis
         egui::Frame::NONE
-        .fill(Color32::WHITE)
-        .stroke(Stroke::new(1.0, BORDER_SOFT))
-        .corner_radius(16)
-        .inner_margin(Margin::symmetric(12, 8))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Cari:").color(TEXT_MUTED).size(13.0));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.search)
-                    .frame(egui::Frame::NONE)
+            .fill(Color32::WHITE)
+            .stroke(Stroke::new(1.0, BORDER_SOFT))
+            .corner_radius(16)
+            .inner_margin(Margin::symmetric(12, 8))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Cari:").color(TEXT_MUTED).size(13.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.search)
+                            .frame(egui::Frame::NONE)
                             .background_color(Color32::TRANSPARENT)
-                    .hint_text("ketik judul atau isi catatan...")
-                    .desired_width(f32::INFINITY),
-                );
-                if !self.search.is_empty()
-                    && ui
-                    .add(egui::Button::new(RichText::new("x").color(TEXT_MUTED)).frame(false))
-                    .clicked()
+                            .hint_text("ketik judul atau isi catatan...")
+                            .desired_width(f32::INFINITY),
+                    );
+                    if !self.search.is_empty()
+                        && ui
+                            .add(egui::Button::new(RichText::new("x").color(TEXT_MUTED)).frame(false))
+                            .clicked()
                     {
                         self.search.clear();
                     }
+                });
             });
-        });
 
         ui.add_space(8.0);
 
@@ -477,8 +555,8 @@ impl PaperPlanApp {
         ui.horizontal(|ui| {
             for (mode, label) in [
                 (FilterMode::All, "Semua"),
-                      (FilterMode::Pinned, "Disematkan"),
-                      (FilterMode::Reminders, "Pengingat"),
+                (FilterMode::Pinned, "Disematkan"),
+                (FilterMode::Reminders, "Pengingat"),
             ] {
                 let active = self.filter == mode;
                 let fill = if active { BLUE_ACCENT } else { BLUE_SOFT };
@@ -494,189 +572,197 @@ impl PaperPlanApp {
         // Urutkan: Pinned di atas, lalu terbaru
         let query = self.search.trim().to_lowercase();
         let mut visible: Vec<Note> = self
-        .notes
-        .iter()
-        .filter(|n| match self.filter {
-            FilterMode::All => true,
-            FilterMode::Pinned => n.pinned,
-            FilterMode::Reminders => n.reminder_enabled,
-        })
-        .filter(|n| {
-            query.is_empty()
-            || n.title.to_lowercase().contains(&query)
-            || n.body.to_lowercase().contains(&query)
-        })
-        .cloned()
-        .collect();
+            .notes
+            .iter()
+            .filter(|n| match self.filter {
+                FilterMode::All => true,
+                FilterMode::Pinned => n.pinned,
+                FilterMode::Reminders => n.reminder_enabled,
+            })
+            .filter(|n| {
+                query.is_empty()
+                    || n.title.to_lowercase().contains(&query)
+                    || n.body.to_lowercase().contains(&query)
+            })
+            .cloned()
+            .collect();
 
         visible.sort_by(|a, b| {
             b.pinned
-            .cmp(&a.pinned)
-            .then_with(|| b.updated_at.cmp(&a.updated_at))
+                .cmp(&a.pinned)
+                .then_with(|| b.updated_at.cmp(&a.updated_at))
         });
 
         let mut open_id: Option<u64> = None;
         let mut toggle_pin_id: Option<u64> = None;
 
         egui::ScrollArea::vertical()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            if visible.is_empty() {
-                ui.add_space(50.0);
-                ui.vertical_centered(|ui| {
-                    draw_paperplane_logo(ui, 42.0);
-                    ui.add_space(8.0);
-                    ui.label(
-                        RichText::new("Belum ada catatan di sini")
-                        .size(15.0)
-                        .color(TEXT_MUTED),
-                    );
-                    ui.label(
-                        RichText::new("Tekan \"+ Baru\" di pojok kanan atas")
-                        .size(12.5)
-                        .color(TEXT_MUTED),
-                    );
-                });
-                return;
-            }
-
-            for note in &visible {
-                let has_img = note
-                .image_path
-                .as_ref()
-                .is_some_and(|p| self.textures.contains_key(p));
-
-                let card_scope = ui.scope_builder(
-                    egui::UiBuilder::new()
-                    .id_salt(("card", note.id))
-                    .sense(Sense::click()),
-                                                  |ui| {
-                                                      let bg_slot = ui.painter().add(egui::Shape::Noop);
-                                                      let scrim_slot = ui.painter().add(egui::Shape::Noop);
-
-                                                      let frame_fill = if has_img || note.theme.secondary_fill().is_some() {
-                                                          Color32::TRANSPARENT
-                                                      } else {
-                                                          note.theme.fill()
-                                                      };
-                                                      let border_color = if note.pinned {
-                                                          PINK_ACCENT
-                                                      } else {
-                                                          note.theme.border()
-                                                      };
-
-                                                      let frame_resp = egui::Frame::NONE
-                                                      .fill(frame_fill)
-                                                      .stroke(Stroke::new(if note.pinned { 1.6 } else { 1.1 }, border_color))
-                                                      .corner_radius(18)
-                                                      .inner_margin(Margin::same(14))
-                                                      .show(ui, |ui| {
-                                                          ui.set_min_width(ui.available_width());
-                                                          ui.horizontal(|ui| {
-                                                              let title_text = if note.title.trim().is_empty() {
-                                                                  "Catatan tanpa judul"
-                                                              } else {
-                                                                  note.title.trim()
-                                                              };
-                                                              ui.add(
-                                                                  egui::Label::new(
-                                                                      RichText::new(title_text)
-                                                                      .size(16.0)
-                                                                      .strong()
-                                                                      .color(TEXT_MAIN),
-                                                                  )
-                                                                  .selectable(false)
-                                                                  .truncate(),
-                                                              );
-
-                                                              ui.with_layout(
-                                                                  egui::Layout::right_to_left(egui::Align::Center),
-                                                                             |ui| {
-                                                                                 let pin_fill = if note.pinned {
-                                                                                     PINK_ACCENT
-                                                                                 } else {
-                                                                                     Color32::from_rgba_unmultiplied(255, 255, 255, 190)
-                                                                                 };
-                                                                                 let pin_txt = if note.pinned {
-                                                                                     Color32::WHITE
-                                                                                 } else {
-                                                                                     TEXT_MUTED
-                                                                                 };
-                                                                                 if pill_button(
-                                                                                     ui,
-                                                                                     if note.pinned { "Dipin" } else { "Pin" },
-                                                                                         pin_fill,
-                                                                                         pin_txt,
-                                                                                 )
-                                                                                     .clicked()
-                                                                                     {
-                                                                                         toggle_pin_id = Some(note.id);
-                                                                                     }
-                                                                             },
-                                                              );
-                                                          });
-
-                                                          let preview = note_preview(&note.body);
-                                                          if !preview.is_empty() {
-                                                              ui.add_space(4.0);
-                                                              ui.add(
-                                                                  egui::Label::new(
-                                                                      RichText::new(preview).size(13.5).color(TEXT_MUTED),
-                                                                  )
-                                                                  .selectable(false),
-                                                              );
-                                                          }
-
-                                                          if note.reminder_enabled {
-                                                              ui.add_space(6.0);
-                                                              ui.horizontal(|ui| {
-                                                                  draw_bell_icon(ui, 13.0, BLUE_ACCENT);
-                                                                  let when_label = format_reminder_badge(note);
-                                                                  ui.add(
-                                                                      egui::Label::new(
-                                                                          RichText::new(when_label)
-                                                                          .size(12.0)
-                                                                          .strong()
-                                                                          .color(Color32::from_rgb(76, 138, 210)),
-                                                                      )
-                                                                      .selectable(false),
-                                                                  );
-                                                              });
-                                                          }
-                                                      });
-
-                                                      let rect = frame_resp.response.rect;
-                                                      if let Some(img_path) = &note.image_path
-                                                          && let Some(tex) = self.textures.get(img_path)
-                                                          {
-                                                              let uv = cover_uv(rect, tex.resolution_vec2());
-                                                              let bg_shape = egui::epaint::RectShape::filled(
-                                                                  rect,
-                                                                  CornerRadius::same(18),
-                                                                                                             Color32::WHITE,
-                                                              )
-                                                              .with_texture(tex.id(), uv);
-                                                              ui.painter().set(bg_slot, egui::Shape::Rect(bg_shape));
-                                                              ui.painter().set(
-                                                                  scrim_slot,
-                                                                  egui::Shape::rect_filled(
-                                                                      rect,
-                                                                      CornerRadius::same(18),
-                                                                                           note.theme.scrim(),
-                                                                  ),
-                                                              );
-                                                          } else if let Some(sec) = note.theme.secondary_fill() {
-                                                              paint_cotton_candy_slots(ui, rect, 18, note.theme.fill(), sec, bg_slot, scrim_slot);
-                                                          }
-                                                  },
-                );
-
-                if card_scope.response.clicked() && toggle_pin_id.is_none() {
-                    open_id = Some(note.id);
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                if visible.is_empty() {
+                    ui.add_space(50.0);
+                    ui.vertical_centered(|ui| {
+                        draw_paperplane_logo(ui, 42.0);
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new("Belum ada catatan di sini")
+                                .size(15.0)
+                                .color(TEXT_MUTED),
+                        );
+                        ui.label(
+                            RichText::new("Tekan \"+ Baru\" di pojok kanan atas")
+                                .size(12.5)
+                                .color(TEXT_MUTED),
+                        );
+                    });
+                    return;
                 }
-                ui.add_space(10.0);
-            }
-        });
+
+                for note in &visible {
+                    let has_img = note
+                        .image_path
+                        .as_ref()
+                        .is_some_and(|p| self.textures.contains_key(p));
+
+                    let card_scope = ui.scope_builder(
+                        egui::UiBuilder::new()
+                            .id_salt(("card", note.id))
+                            .sense(Sense::click()),
+                        |ui| {
+                            let bg_slot = ui.painter().add(egui::Shape::Noop);
+                            let scrim_slot = ui.painter().add(egui::Shape::Noop);
+
+                            let frame_fill = if has_img || note.theme.secondary_fill().is_some() {
+                                Color32::TRANSPARENT
+                            } else {
+                                note.theme.fill()
+                            };
+                            let border_color = if note.pinned {
+                                PINK_ACCENT
+                            } else {
+                                note.theme.border()
+                            };
+
+                            let frame_resp = egui::Frame::NONE
+                                .fill(frame_fill)
+                                .stroke(Stroke::new(if note.pinned { 1.6 } else { 1.1 }, border_color))
+                                .corner_radius(18)
+                                .inner_margin(Margin::same(14))
+                                .show(ui, |ui| {
+                                    ui.set_min_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        let title_text = if note.title.trim().is_empty() {
+                                            "Catatan tanpa judul"
+                                        } else {
+                                            note.title.trim()
+                                        };
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(title_text)
+                                                    .size(16.0)
+                                                    .strong()
+                                                    .color(TEXT_MAIN),
+                                            )
+                                            .selectable(false)
+                                            .truncate(),
+                                        );
+
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                let pin_fill = if note.pinned {
+                                                    PINK_ACCENT
+                                                } else {
+                                                    Color32::from_rgba_unmultiplied(255, 255, 255, 190)
+                                                };
+                                                let pin_txt = if note.pinned {
+                                                    Color32::WHITE
+                                                } else {
+                                                    TEXT_MUTED
+                                                };
+                                                if pill_button(
+                                                    ui,
+                                                    if note.pinned { "Dipin" } else { "Pin" },
+                                                    pin_fill,
+                                                    pin_txt,
+                                                )
+                                                .clicked()
+                                                {
+                                                    toggle_pin_id = Some(note.id);
+                                                }
+                                            },
+                                        );
+                                    });
+
+                                    let preview = note_preview(&note.body);
+                                    if !preview.is_empty() {
+                                        ui.add_space(4.0);
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(preview).size(13.5).color(TEXT_MUTED),
+                                            )
+                                            .selectable(false),
+                                        );
+                                    }
+
+                                    if note.reminder_enabled {
+                                        ui.add_space(6.0);
+                                        ui.horizontal(|ui| {
+                                            draw_bell_icon(ui, 13.0, BLUE_ACCENT);
+                                            let when_label = format_reminder_badge(note);
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(when_label)
+                                                        .size(12.0)
+                                                        .strong()
+                                                        .color(Color32::from_rgb(76, 138, 210)),
+                                                )
+                                                .selectable(false),
+                                            );
+                                        });
+                                    }
+                                });
+
+                            let rect = frame_resp.response.rect;
+                            if let Some(img_path) = &note.image_path
+                                && let Some(tex) = self.textures.get(img_path)
+                            {
+                                let uv = cover_uv(rect, tex.resolution_vec2());
+                                let bg_shape = egui::epaint::RectShape::filled(
+                                    rect,
+                                    CornerRadius::same(18),
+                                    Color32::WHITE,
+                                )
+                                .with_texture(tex.id(), uv);
+                                ui.painter().set(bg_slot, egui::Shape::Rect(bg_shape));
+                                ui.painter().set(
+                                    scrim_slot,
+                                    egui::Shape::rect_filled(
+                                        rect,
+                                        CornerRadius::same(18),
+                                        note.theme.scrim(),
+                                    ),
+                                );
+                            } else if let Some(sec) = note.theme.secondary_fill() {
+                                paint_cotton_candy_slots(
+                                    ui,
+                                    rect,
+                                    18,
+                                    note.theme.fill(),
+                                    sec,
+                                    bg_slot,
+                                    scrim_slot,
+                                );
+                            }
+                        },
+                    );
+
+                    if card_scope.response.clicked() && toggle_pin_id.is_none() {
+                        open_id = Some(note.id);
+                    }
+                    ui.add_space(10.0);
+                }
+            });
 
         if let Some(pin_id) = toggle_pin_id {
             if let Some(n) = self.notes.iter_mut().find(|n| n.id == pin_id) {
@@ -708,7 +794,7 @@ impl PaperPlanApp {
         {
             let note = &mut self.notes[idx];
 
-            // Bar navigasi editor (rapi & membungkus otomatis di layar sempit)
+            // Bar navigasi editor
             ui.horizontal_wrapped(|ui| {
                 if pill_button(ui, "< Kembali", BLUE_SOFT, TEXT_MAIN).clicked() {
                     go_back = true;
@@ -719,59 +805,64 @@ impl PaperPlanApp {
                 if pill_button(
                     ui,
                     if note.pinned { "Dipin" } else { "Pin" },
-                        pin_fill,
-                        pin_txt,
+                    pin_fill,
+                    pin_txt,
                 )
+                .clicked()
+                {
+                    note.pinned = !note.pinned;
+                    changed = true;
+                }
+
+                let bg_fill = if self.show_bg_panel { BLUE_ACCENT } else { BLUE_SOFT };
+                let bg_txt = if self.show_bg_panel { Color32::WHITE } else { TEXT_MAIN };
+                if pill_button(ui, "Latar", bg_fill, bg_txt).clicked() {
+                    self.show_bg_panel = !self.show_bg_panel;
+                    self.show_reminder_panel = false;
+                }
+
+                let rem_active = note.reminder_enabled;
+                let rem_fill = if self.show_reminder_panel || rem_active {
+                    PINK_ACCENT
+                } else {
+                    PINK_SOFT
+                };
+                let rem_txt = if self.show_reminder_panel || rem_active {
+                    Color32::WHITE
+                } else {
+                    TEXT_MAIN
+                };
+                let rem_label = if rem_active {
+                    format!("Jam {:02}:{:02}", note.reminder_hour, note.reminder_minute)
+                } else {
+                    "Pengingat".to_string()
+                };
+                if pill_button(ui, &rem_label, rem_fill, rem_txt).clicked() {
+                    self.show_reminder_panel = !self.show_reminder_panel;
+                    self.show_bg_panel = false;
+                }
+
+                if self.confirm_delete {
+                    if pill_button(
+                        ui,
+                        "Yakin Hapus?",
+                        Color32::from_rgb(235, 88, 122),
+                        Color32::WHITE,
+                    )
                     .clicked()
                     {
-                        note.pinned = !note.pinned;
-                        changed = true;
+                        do_delete = true;
                     }
-
-                    let bg_fill = if self.show_bg_panel { BLUE_ACCENT } else { BLUE_SOFT };
-                    let bg_txt = if self.show_bg_panel { Color32::WHITE } else { TEXT_MAIN };
-                    if pill_button(ui, "Latar", bg_fill, bg_txt).clicked() {
-                        self.show_bg_panel = !self.show_bg_panel;
-                        self.show_reminder_panel = false;
-                    }
-
-                    let rem_active = note.reminder_enabled;
-                    let rem_fill = if self.show_reminder_panel || rem_active {
-                        PINK_ACCENT
-                    } else {
-                        PINK_SOFT
-                    };
-                    let rem_txt = if self.show_reminder_panel || rem_active {
-                        Color32::WHITE
-                    } else {
-                        TEXT_MAIN
-                    };
-                    let rem_label = if rem_active {
-                        format!("Jam {:02}:{:02}", note.reminder_hour, note.reminder_minute)
-                    } else {
-                        "Pengingat".to_string()
-                    };
-                    if pill_button(ui, &rem_label, rem_fill, rem_txt).clicked() {
-                        self.show_reminder_panel = !self.show_reminder_panel;
-                        self.show_bg_panel = false;
-                    }
-
-                    if self.confirm_delete {
-                        if pill_button(ui, "Yakin Hapus?", Color32::from_rgb(235, 88, 122), Color32::WHITE)
-                            .clicked()
-                            {
-                                do_delete = true;
-                            }
-                    } else if pill_button(
-                        ui,
-                        "Hapus",
-                        Color32::from_rgb(255, 228, 235),
-                                          Color32::from_rgb(195, 65, 102),
-                    )
-                        .clicked()
-                        {
-                            self.confirm_delete = true;
-                        }
+                } else if pill_button(
+                    ui,
+                    "Hapus",
+                    Color32::from_rgb(255, 228, 235),
+                    Color32::from_rgb(195, 65, 102),
+                )
+                .clicked()
+                {
+                    self.confirm_delete = true;
+                }
             });
 
             ui.add_space(8.0);
@@ -779,125 +870,127 @@ impl PaperPlanApp {
             // Panel Latar & Gambar
             if self.show_bg_panel {
                 egui::Frame::NONE
-                .fill(Color32::WHITE)
-                .stroke(Stroke::new(1.1, BORDER_SOFT))
-                .corner_radius(16)
-                .inner_margin(Margin::same(12))
-                .show(ui, |ui| {
-                    ui.label(RichText::new("Pilih Latar Catatan").strong().color(TEXT_MAIN));
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        for theme in NoteTheme::ALL {
-                            let selected = note.theme == theme;
-                            let btn = egui::Button::new(
-                                RichText::new(theme.label()).size(12.5).color(TEXT_MAIN),
-                            )
-                            .fill(theme.fill())
-                            .stroke(Stroke::new(
-                                if selected { 2.0 } else { 1.0 },
+                    .fill(Color32::WHITE)
+                    .stroke(Stroke::new(1.1, BORDER_SOFT))
+                    .corner_radius(16)
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("Pilih Latar Catatan").strong().color(TEXT_MAIN));
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            for theme in NoteTheme::ALL {
+                                let selected = note.theme == theme;
+                                let btn = egui::Button::new(
+                                    RichText::new(theme.label()).size(12.5).color(TEXT_MAIN),
+                                )
+                                .fill(theme.fill())
+                                .stroke(Stroke::new(
+                                    if selected { 2.0 } else { 1.0 },
                                     if selected { PINK_ACCENT } else { theme.border() },
-                            ))
-                            .corner_radius(12);
-                            if ui.add(btn).clicked() {
-                                note.theme = theme;
-                                changed = true;
+                                ))
+                                .corner_radius(12);
+                                if ui.add(btn).clicked() {
+                                    note.theme = theme;
+                                    changed = true;
+                                }
                             }
-                        }
-                    });
-                    ui.add_space(8.0);
-                    ui.horizontal_wrapped(|ui| {
-                        if pill_button(ui, "Pilih Gambar Latar", BLUE_ACCENT, Color32::WHITE)
-                            .clicked()
+                        });
+                        ui.add_space(8.0);
+                        ui.horizontal_wrapped(|ui| {
+                            if pill_button(ui, "Pilih Gambar Latar", BLUE_ACCENT, Color32::WHITE)
+                                .clicked()
                             {
                                 do_pick_img = true;
                             }
                             if note.image_path.is_some()
                                 && pill_button(ui, "Hapus Gambar", PINK_SOFT, TEXT_MAIN).clicked()
-                                {
-                                    do_clear_img = true;
-                                }
+                            {
+                                do_clear_img = true;
+                            }
+                        });
                     });
-                });
                 ui.add_space(8.0);
             }
 
             // Panel Pengingat Jam
             if self.show_reminder_panel {
                 egui::Frame::NONE
-                .fill(Color32::WHITE)
-                .stroke(Stroke::new(1.1, BORDER_SOFT))
-                .corner_radius(16)
-                .inner_margin(Margin::same(12))
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new("Ingatkan Catatan Pada Pukul")
-                        .strong()
-                        .color(TEXT_MAIN),
-                    );
-                    ui.add_space(8.0);
-
-                    // Picker Jam : Menit ramah sentuhan HP
-                    ui.horizontal(|ui| {
-                        if pill_button(ui, "-", PINK_SOFT, TEXT_MAIN).clicked() {
-                            note.reminder_hour = (note.reminder_hour + 23) % 24;
-                        }
+                    .fill(Color32::WHITE)
+                    .stroke(Stroke::new(1.1, BORDER_SOFT))
+                    .corner_radius(16)
+                    .inner_margin(Margin::same(12))
+                    .show(ui, |ui| {
                         ui.label(
-                            RichText::new(format!("{:02}", note.reminder_hour))
-                            .size(22.0)
-                            .strong()
-                            .color(TEXT_MAIN),
+                            RichText::new("Ingatkan Catatan Pada Pukul")
+                                .strong()
+                                .color(TEXT_MAIN),
                         );
-                        if pill_button(ui, "+", PINK_SOFT, TEXT_MAIN).clicked() {
-                            note.reminder_hour = (note.reminder_hour + 1) % 24;
-                        }
+                        ui.add_space(8.0);
 
-                        ui.label(RichText::new(":").size(22.0).strong().color(TEXT_MUTED));
+                        ui.horizontal(|ui| {
+                            if pill_button(ui, "-", PINK_SOFT, TEXT_MAIN).clicked() {
+                                note.reminder_hour = (note.reminder_hour + 23) % 24;
+                            }
+                            ui.label(
+                                RichText::new(format!("{:02}", note.reminder_hour))
+                                    .size(22.0)
+                                    .strong()
+                                    .color(TEXT_MAIN),
+                            );
+                            if pill_button(ui, "+", PINK_SOFT, TEXT_MAIN).clicked() {
+                                note.reminder_hour = (note.reminder_hour + 1) % 24;
+                            }
 
-                        if pill_button(ui, "-", BLUE_SOFT, TEXT_MAIN).clicked() {
-                            note.reminder_minute = (note.reminder_minute + 59) % 60;
-                        }
-                        ui.label(
-                            RichText::new(format!("{:02}", note.reminder_minute))
-                            .size(22.0)
-                            .strong()
-                            .color(TEXT_MAIN),
-                        );
-                        if pill_button(ui, "+", BLUE_SOFT, TEXT_MAIN).clicked() {
-                            note.reminder_minute = (note.reminder_minute + 1) % 60;
-                        }
-                    });
+                            ui.label(RichText::new(":").size(22.0).strong().color(TEXT_MUTED));
 
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        if pill_button(ui, "+1m (Tes)", BLUE_SOFT, TEXT_MAIN).clicked() {
-                            let t = Local::now() + Duration::minutes(1);
-                            note.reminder_hour = t.format("%H").to_string().parse().unwrap_or(8);
-                            note.reminder_minute = t.format("%M").to_string().parse().unwrap_or(0);
-                        }
-                        if pill_button(ui, "+15m", BLUE_SOFT, TEXT_MAIN).clicked() {
-                            let t = Local::now() + Duration::minutes(15);
-                            note.reminder_hour = t.format("%H").to_string().parse().unwrap_or(8);
-                            note.reminder_minute = t.format("%M").to_string().parse().unwrap_or(0);
-                        }
-                        if pill_button(ui, "+1 Jam", BLUE_SOFT, TEXT_MAIN).clicked() {
-                            let t = Local::now() + Duration::hours(1);
-                            note.reminder_hour = t.format("%H").to_string().parse().unwrap_or(8);
-                            note.reminder_minute = t.format("%M").to_string().parse().unwrap_or(0);
-                        }
-                        if pill_button(ui, "08:00", PINK_SOFT, TEXT_MAIN).clicked() {
-                            note.reminder_hour = 8;
-                            note.reminder_minute = 0;
-                        }
-                        if pill_button(ui, "20:00", PINK_SOFT, TEXT_MAIN).clicked() {
-                            note.reminder_hour = 20;
-                            note.reminder_minute = 0;
-                        }
-                    });
+                            if pill_button(ui, "-", BLUE_SOFT, TEXT_MAIN).clicked() {
+                                note.reminder_minute = (note.reminder_minute + 59) % 60;
+                            }
+                            ui.label(
+                                RichText::new(format!("{:02}", note.reminder_minute))
+                                    .size(22.0)
+                                    .strong()
+                                    .color(TEXT_MAIN),
+                            );
+                            if pill_button(ui, "+", BLUE_SOFT, TEXT_MAIN).clicked() {
+                                note.reminder_minute = (note.reminder_minute + 1) % 60;
+                            }
+                        });
 
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        if pill_button(ui, "Pasang Pengingat", PINK_ACCENT, Color32::WHITE)
-                            .clicked()
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            if pill_button(ui, "+1m (Tes)", BLUE_SOFT, TEXT_MAIN).clicked() {
+                                let t = Local::now() + Duration::minutes(1);
+                                note.reminder_hour = t.format("%H").to_string().parse().unwrap_or(8);
+                                note.reminder_minute =
+                                    t.format("%M").to_string().parse().unwrap_or(0);
+                            }
+                            if pill_button(ui, "+15m", BLUE_SOFT, TEXT_MAIN).clicked() {
+                                let t = Local::now() + Duration::minutes(15);
+                                note.reminder_hour = t.format("%H").to_string().parse().unwrap_or(8);
+                                note.reminder_minute =
+                                    t.format("%M").to_string().parse().unwrap_or(0);
+                            }
+                            if pill_button(ui, "+1 Jam", BLUE_SOFT, TEXT_MAIN).clicked() {
+                                let t = Local::now() + Duration::hours(1);
+                                note.reminder_hour = t.format("%H").to_string().parse().unwrap_or(8);
+                                note.reminder_minute =
+                                    t.format("%M").to_string().parse().unwrap_or(0);
+                            }
+                            if pill_button(ui, "08:00", PINK_SOFT, TEXT_MAIN).clicked() {
+                                note.reminder_hour = 8;
+                                note.reminder_minute = 0;
+                            }
+                            if pill_button(ui, "20:00", PINK_SOFT, TEXT_MAIN).clicked() {
+                                note.reminder_hour = 20;
+                                note.reminder_minute = 0;
+                            }
+                        });
+
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if pill_button(ui, "Pasang Pengingat", PINK_ACCENT, Color32::WHITE)
+                                .clicked()
                             {
                                 let trigger_ms = next_trigger_millis(
                                     note.reminder_hour,
@@ -914,29 +1007,29 @@ impl PaperPlanApp {
                                 };
                                 let b = first_preview_line(&note.body);
                                 do_schedule_reminder =
-                                Some(((note.id & 0x7FFF_FFFF) as i32, trigger_ms, t, b));
+                                    Some(((note.id & 0x7FFF_FFFF) as i32, trigger_ms, t, b));
                                 self.show_reminder_panel = false;
                             }
 
                             if note.reminder_enabled
                                 && pill_button(ui, "Matikan", BLUE_SOFT, TEXT_MAIN).clicked()
-                                {
-                                    note.reminder_enabled = false;
-                                    note.reminder_trigger_ms = None;
-                                    changed = true;
-                                    do_cancel_reminder = Some((note.id & 0x7FFF_FFFF) as i32);
-                                    self.show_reminder_panel = false;
-                                }
+                            {
+                                note.reminder_enabled = false;
+                                note.reminder_trigger_ms = None;
+                                changed = true;
+                                do_cancel_reminder = Some((note.id & 0x7FFF_FFFF) as i32);
+                                self.show_reminder_panel = false;
+                            }
+                        });
                     });
-                });
                 ui.add_space(8.0);
             }
 
             // Kertas Editor Catatan
             let has_img = note
-            .image_path
-            .as_ref()
-            .is_some_and(|p| self.textures.contains_key(p));
+                .image_path
+                .as_ref()
+                .is_some_and(|p| self.textures.contains_key(p));
 
             let bg_slot = ui.painter().add(egui::Shape::Noop);
             let scrim_slot = ui.painter().add(egui::Shape::Noop);
@@ -948,78 +1041,88 @@ impl PaperPlanApp {
             };
 
             let editor_resp = egui::Frame::NONE
-            .fill(editor_fill)
-            .stroke(Stroke::new(1.2, note.theme.border()))
-            .corner_radius(20)
-            .inner_margin(Margin::same(16))
-            .show(ui, |ui| {
-                ui.set_min_height(ui.available_height().max(260.0));
-
-                let title_res = ui.add(
-                    egui::TextEdit::singleline(&mut note.title)
-                    .font(egui::FontId::proportional(20.0))
-                    .text_color(TEXT_MAIN)
-                    .frame(egui::Frame::NONE)
-                            .background_color(Color32::TRANSPARENT)
-                    .hint_text("Judul catatan...")
-                    .desired_width(f32::INFINITY),
-                );
-                if title_res.changed() {
-                    note.updated_at = Local::now().timestamp();
-                    changed = true;
-                }
-
-                ui.add_space(6.0);
-                let line_rect = ui.available_rect_before_wrap();
-                let sep_y = line_rect.top();
-                ui.painter().line_segment(
-                    [Pos2::new(line_rect.left(), sep_y), Pos2::new(line_rect.right(), sep_y)],
-                                          Stroke::new(1.0, BORDER_SOFT),
-                );
-                ui.add_space(8.0);
-
-                egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
+                .fill(editor_fill)
+                .stroke(Stroke::new(1.2, note.theme.border()))
+                .corner_radius(20)
+                .inner_margin(Margin::same(16))
                 .show(ui, |ui| {
-                    let body_res = ui.add(
-                        egui::TextEdit::multiline(&mut note.body)
-                        .font(egui::FontId::proportional(15.0))
-                        .text_color(TEXT_MAIN)
-                        .frame(egui::Frame::NONE)
+                    ui.set_min_height(ui.available_height().max(120.0));
+
+                    let title_res = ui.add(
+                        egui::TextEdit::singleline(&mut note.title)
+                            .font(egui::FontId::proportional(20.0))
+                            .text_color(TEXT_MAIN)
+                            .frame(egui::Frame::NONE)
                             .background_color(Color32::TRANSPARENT)
-                        .hint_text("Tulis catatanmu di sini...")
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(14),
+                            .hint_text("Judul catatan...")
+                            .desired_width(f32::INFINITY),
                     );
-                    if body_res.changed() {
+                    if title_res.changed() {
                         note.updated_at = Local::now().timestamp();
                         changed = true;
                     }
+
+                    ui.add_space(6.0);
+                    let line_rect = ui.available_rect_before_wrap();
+                    let sep_y = line_rect.top();
+                    ui.painter().line_segment(
+                        [
+                            Pos2::new(line_rect.left(), sep_y),
+                            Pos2::new(line_rect.right(), sep_y),
+                        ],
+                        Stroke::new(1.0, BORDER_SOFT),
+                    );
+                    ui.add_space(8.0);
+
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            let body_res = ui.add(
+                                egui::TextEdit::multiline(&mut note.body)
+                                    .font(egui::FontId::proportional(15.0))
+                                    .text_color(TEXT_MAIN)
+                                    .frame(egui::Frame::NONE)
+                                    .background_color(Color32::TRANSPARENT)
+                                    .hint_text("Tulis catatanmu di sini...")
+                                    .desired_width(f32::INFINITY)
+                                    .desired_rows(8),
+                            );
+                            if body_res.changed() {
+                                note.updated_at = Local::now().timestamp();
+                                changed = true;
+                            }
+                        });
                 });
-            });
 
             let rect = editor_resp.response.rect;
             if let Some(img_path) = &note.image_path
                 && let Some(tex) = self.textures.get(img_path)
-                {
-                    let uv = cover_uv(rect, tex.resolution_vec2());
-                    let bg_shape = egui::epaint::RectShape::filled(
-                        rect,
-                        CornerRadius::same(20),
-                                                                   Color32::WHITE,
-                    )
-                    .with_texture(tex.id(), uv);
-                    ui.painter().set(bg_slot, egui::Shape::Rect(bg_shape));
-                    ui.painter().set(
-                        scrim_slot,
-                        egui::Shape::rect_filled(rect, CornerRadius::same(20), note.theme.scrim()),
-                    );
-                } else if let Some(sec) = note.theme.secondary_fill() {
-                    paint_cotton_candy_slots(ui, rect, 20, note.theme.fill(), sec, bg_slot, scrim_slot);
-                }
+            {
+                let uv = cover_uv(rect, tex.resolution_vec2());
+                let bg_shape = egui::epaint::RectShape::filled(
+                    rect,
+                    CornerRadius::same(20),
+                    Color32::WHITE,
+                )
+                .with_texture(tex.id(), uv);
+                ui.painter().set(bg_slot, egui::Shape::Rect(bg_shape));
+                ui.painter().set(
+                    scrim_slot,
+                    egui::Shape::rect_filled(rect, CornerRadius::same(20), note.theme.scrim()),
+                );
+            } else if let Some(sec) = note.theme.secondary_fill() {
+                paint_cotton_candy_slots(
+                    ui,
+                    rect,
+                    20,
+                    note.theme.fill(),
+                    sec,
+                    bg_slot,
+                    scrim_slot,
+                );
+            }
         }
 
-        // Jalankan aksi sampingan setelah borrow pada `self.notes[idx]` selesai
         if do_clear_img {
             if let Some(note) = self.notes.get_mut(idx) {
                 remove_old_image(&note.image_path);
@@ -1035,9 +1138,9 @@ impl PaperPlanApp {
                 let ctx = ui.ctx().clone();
                 std::thread::spawn(move || {
                     let picked = rfd::FileDialog::new()
-                    .set_title("Pilih Gambar Latar Note")
-                    .add_filter("Gambar", &["png", "jpg", "jpeg", "webp"])
-                    .pick_file();
+                        .set_title("Pilih Gambar Latar Note")
+                        .add_filter("Gambar", &["png", "jpg", "jpeg", "webp"])
+                        .pick_file();
                     if let Some(path) = picked {
                         let _ = tx.send((note_id, path));
                         ctx.request_repaint();
@@ -1099,13 +1202,18 @@ fn apply_moe_style(ctx: &egui::Context) {
     ctx.set_visuals(visuals);
 }
 
-fn pill_button(ui: &mut egui::Ui, label: &str, fill: Color32, text_color: Color32) -> egui::Response {
+fn pill_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    fill: Color32,
+    text_color: Color32,
+) -> egui::Response {
     ui.add(
         egui::Button::new(RichText::new(label).size(13.0).strong().color(text_color))
-        .fill(fill)
-        .stroke(Stroke::NONE)
-        .corner_radius(14)
-        .min_size(Vec2::new(0.0, 30.0)),
+            .fill(fill)
+            .stroke(Stroke::NONE)
+            .corner_radius(14)
+            .min_size(Vec2::new(0.0, 30.0)),
     )
 }
 
@@ -1126,14 +1234,14 @@ fn paint_cotton_candy_slots(
     if inner.height() > 16.0 {
         let bottom_rect = Rect::from_min_max(
             Pos2::new(inner.left(), inner.center().y - 4.0),
-                                             inner.max,
+            inner.max,
         );
         ui.painter().set(
             scrim_slot,
             egui::Shape::rect_filled(
                 bottom_rect,
                 CornerRadius::same(cr.saturating_sub(4)),
-                                     bottom_color,
+                bottom_color,
             ),
         );
     }
@@ -1183,8 +1291,8 @@ fn draw_bell_icon(ui: &mut egui::Ui, size: f32, color: Color32) {
     p.circle_filled(Pos2::new(c.x, c.y - r * 0.15), r, color);
     p.rect_filled(
         Rect::from_center_size(Pos2::new(c.x, c.y + r * 0.45), Vec2::new(r * 2.3, r * 0.55)),
-                  CornerRadius::same(2),
-                  color,
+        CornerRadius::same(2),
+        color,
     );
     p.circle_filled(Pos2::new(c.x, c.y + r * 0.95), r * 0.35, color);
 }
@@ -1195,9 +1303,9 @@ fn next_trigger_millis(hour: u8, minute: u8) -> i64 {
     let time = NaiveTime::from_hms_opt(hour as u32, minute as u32, 0).unwrap_or_default();
     let today_naive = now.date_naive().and_time(time);
     let mut target = Local
-    .from_local_datetime(&today_naive)
-    .earliest()
-    .unwrap_or(now);
+        .from_local_datetime(&today_naive)
+        .earliest()
+        .unwrap_or(now);
     if target <= now {
         target += Duration::days(1);
     }
@@ -1208,22 +1316,22 @@ fn format_reminder_badge(note: &Note) -> String {
     let time_str = format!("{:02}:{:02}", note.reminder_hour, note.reminder_minute);
     if let Some(ms) = note.reminder_trigger_ms
         && let Some(dt) = Local.timestamp_millis_opt(ms).single()
-        {
-            if dt.date_naive() > Local::now().date_naive() {
-                return format!("Besok {time_str}");
-            }
-            return format!("Hari ini {time_str}");
+    {
+        if dt.date_naive() > Local::now().date_naive() {
+            return format!("Besok {time_str}");
         }
-        time_str
+        return format!("Hari ini {time_str}");
+    }
+    time_str
 }
 
 fn note_preview(body: &str) -> String {
     let lines: Vec<&str> = body
-    .lines()
-    .map(str::trim)
-    .filter(|l| !l.is_empty())
-    .take(2)
-    .collect();
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .take(2)
+        .collect();
     let joined = lines.join(" • ");
     if joined.chars().count() > 95 {
         let cut: String = joined.chars().take(92).collect();
@@ -1252,11 +1360,11 @@ fn load_notes(data_dir: &Path) -> Vec<Note> {
     let path = data_dir.join("notes.json");
     if let Ok(raw) = std::fs::read_to_string(path)
         && let Ok(parsed) = serde_json::from_str::<Vec<Note>>(&raw)
-        {
-            return parsed;
-        }
+    {
+        return parsed;
+    }
 
-        let now = Local::now().timestamp();
+    let now = Local::now().timestamp();
     vec![
         Note {
             id: 1,
@@ -1306,6 +1414,88 @@ fn copy_image_to_data_dir(data_dir: &Path, note_id: u64, src: &Path) -> Option<P
 
 // --- Jembatan JNI untuk Android ---
 #[cfg(target_os = "android")]
+fn android_get_safe_insets_px(app: &android_activity::AndroidApp) -> [f32; 4] {
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    let act_ptr = app.activity_as_ptr();
+    vm.attach_current_thread(|env| -> jni::errors::Result<[f32; 4]> {
+        let activity = std::mem::ManuallyDrop::new(unsafe {
+            jni::objects::JObject::from_raw(env, act_ptr.cast())
+        });
+        let val = env.call_method(
+            &*activity,
+            jni::jni_str!("getSafeInsetsPacked"),
+            jni::jni_sig!("()J"),
+            &[],
+        )?;
+        let packed = match val {
+            jni::objects::JValueOwned::Long(v) => v as u64,
+            _ => 0,
+        };
+        let top = ((packed >> 48) & 0xFFFF) as f32;
+        let bottom = ((packed >> 32) & 0xFFFF) as f32;
+        let left = ((packed >> 16) & 0xFFFF) as f32;
+        let right = (packed & 0xFFFF) as f32;
+        Ok([top, bottom, left, right])
+    })
+    .unwrap_or([0.0; 4])
+}
+
+#[cfg(target_os = "android")]
+fn android_set_in_sub_view(app: &android_activity::AndroidApp, active: bool) {
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    let act_ptr = app.activity_as_ptr();
+    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let activity = std::mem::ManuallyDrop::new(unsafe {
+            jni::objects::JObject::from_raw(env, act_ptr.cast())
+        });
+        env.call_method(
+            &*activity,
+            jni::jni_str!("setInSubView"),
+            jni::jni_sig!("(I)V"),
+            &[jni::objects::JValue::Int(if active { 1 } else { 0 })],
+        )?;
+        Ok(())
+    });
+}
+
+#[cfg(target_os = "android")]
+fn android_consume_back_pressed(app: &android_activity::AndroidApp) -> bool {
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    let act_ptr = app.activity_as_ptr();
+    vm.attach_current_thread(|env| -> jni::errors::Result<bool> {
+        let activity = std::mem::ManuallyDrop::new(unsafe {
+            jni::objects::JObject::from_raw(env, act_ptr.cast())
+        });
+        let val = env.call_method(
+            &*activity,
+            jni::jni_str!("consumeBackPressed"),
+            jni::jni_sig!("()I"),
+            &[],
+        )?;
+        Ok(matches!(val, jni::objects::JValueOwned::Int(v) if v != 0))
+    })
+    .unwrap_or(false)
+}
+
+#[cfg(target_os = "android")]
+fn android_move_app_to_back(app: &android_activity::AndroidApp) {
+    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    let act_ptr = app.activity_as_ptr();
+    let _ = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let activity = std::mem::ManuallyDrop::new(unsafe {
+            jni::objects::JObject::from_raw(env, act_ptr.cast())
+        });
+        env.call_method(
+            &*activity,
+            jni::jni_str!("moveAppToBack"),
+            jni::jni_sig!("()V"),
+            &[],
+        )?;
+        Ok(())
+    });
+}
+
+#[cfg(target_os = "android")]
 fn android_open_image_picker(app: &android_activity::AndroidApp) {
     let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
     let act_ptr = app.activity_as_ptr();
@@ -1316,8 +1506,8 @@ fn android_open_image_picker(app: &android_activity::AndroidApp) {
         env.call_method(
             &*activity,
             jni::jni_str!("openImagePicker"),
-                        jni::jni_sig!("()V"),
-                        &[],
+            jni::jni_sig!("()V"),
+            &[],
         )?;
         Ok(())
     });
@@ -1334,8 +1524,8 @@ fn android_poll_picked_image(app: &android_activity::AndroidApp) -> Option<Strin
         let val = env.call_method(
             &*activity,
             jni::jni_str!("pollPickedImage"),
-                                  jni::jni_sig!("()Ljava/lang/String;"),
-                                  &[],
+            jni::jni_sig!("()Ljava/lang/String;"),
+            &[],
         )?;
         let obj = val.l()?;
         if obj.is_null() {
@@ -1368,13 +1558,13 @@ fn android_schedule_reminder(
         env.call_method(
             &*activity,
             jni::jni_str!("scheduleReminder"),
-                        jni::jni_sig!("(IJLjava/lang/String;Ljava/lang/String;)V"),
-                        &[
-                            jni::objects::JValue::Int(id),
-                        jni::objects::JValue::Long(trigger_ms),
-                        jni::objects::JValue::Object(&j_title),
-                        jni::objects::JValue::Object(&j_body),
-                        ],
+            jni::jni_sig!("(IJLjava/lang/String;Ljava/lang/String;)V"),
+            &[
+                jni::objects::JValue::Int(id),
+                jni::objects::JValue::Long(trigger_ms),
+                jni::objects::JValue::Object(&j_title),
+                jni::objects::JValue::Object(&j_body),
+            ],
         )?;
         Ok(())
     });
@@ -1391,8 +1581,8 @@ fn android_cancel_reminder(app: &android_activity::AndroidApp, id: i32) {
         env.call_method(
             &*activity,
             jni::jni_str!("cancelReminder"),
-                        jni::jni_sig!("(I)V"),
-                        &[jni::objects::JValue::Int(id)],
+            jni::jni_sig!("(I)V"),
+            &[jni::objects::JValue::Int(id)],
         )?;
         Ok(())
     });
