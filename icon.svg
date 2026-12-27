@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Gradien latar moe pink - lavender - biru langit -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE6F3" />
+      <stop offset="52%" stop-color="#F1EAFF" />
+      <stop offset="100%" stop-color="#DCF0FF" />
+    </linearGradient>
+
+    <!-- Gradien pinggir lembut squircle -->
+    <linearGradient id="bgStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFB6D9" />
+      <stop offset="100%" stop-color="#9ED0FF" />
+    </linearGradient>
+
+    <!-- Gradien washi tape biru langit -->
+    <linearGradient id="tapeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#9AD2FF" />
+      <stop offset="100%" stop-color="#76BCFF" />
+    </linearGradient>
+
+    <!-- Gradien sayap atas (Pink Sakura) -->
+    <linearGradient id="wingPink" x1="0%" y1="50%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FF9CC8" />
+      <stop offset="100%" stop-color="#FF6CA9" />
+    </linearGradient>
+
+    <!-- Gradien sayap bawah (Biru Langit) -->
+    <linearGradient id="wingBlue" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#93CEFF" />
+      <stop offset="100%" stop-color="#5AA8FF" />
+    </linearGradient>
+
+    <!-- Gradien lipatan dalam pesawat -->
+    <linearGradient id="foldGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6A8FE8" />
+      <stop offset="100%" stop-color="#8B7DFF" />
+    </linearGradient>
+  </defs>
+
+  <!-- Latar Squircle Utama -->
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#bgGrad)" stroke="url(#bgStroke)" stroke-width="6" />
+
+  <!-- Dekorasi bokeh pastel lembut -->
+  <circle cx="96" cy="94" r="36" fill="#FFFFFF" opacity="0.45" />
+  <circle cx="426" cy="404" r="46" fill="#FFFFFF" opacity="0.40" />
+  <circle cx="412" cy="112" r="22" fill="#FFD3E8" opacity="0.55" />
+
+  <!-- Kertas Catatan Miring Lembut -->
+  <g transform="rotate(-7 196 232)">
+    <!-- Bayangan kertas -->
+    <rect x="94" y="98" width="220" height="276" rx="32" fill="#D4A6C9" opacity="0.28" />
+    <!-- Lembar kertas -->
+    <rect x="86" y="86" width="220" height="276" rx="32" fill="#FFFDFE" stroke="#F4B6D6" stroke-width="6" />
+
+    <!-- Washi tape biru langit di atas kertas -->
+    <rect x="148" y="66" width="96" height="32" rx="10" fill="url(#tapeGrad)" />
+    <circle cx="168" cy="82" r="4" fill="#FFFFFF" opacity="0.65" />
+    <circle cx="196" cy="82" r="4" fill="#FFFFFF" opacity="0.65" />
+    <circle cx="224" cy="82" r="4" fill="#FFFFFF" opacity="0.65" />
+
+    <!-- Baris checklist pastel -->
+    <circle cx="124" cy="148" r="9" fill="#FF8EC2" />
+    <rect x="144" y="142" width="126" height="12" rx="6" fill="#FAD7EA" />
+
+    <circle cx="124" cy="198" r="9" fill="#7AC2FF" />
+    <rect x="144" y="192" width="108" height="12" rx="6" fill="#D6ECFF" />
+
+    <circle cx="124" cy="248" r="9" fill="#FF8EC2" />
+    <rect x="144" y="242" width="92" height="12" rx="6" fill="#FAD7EA" />
+
+    <!-- Hati kecil di pojok kiri bawah kertas -->
+    <path d="M 136 318 C 121 307, 119 295, 128 292 C 133 290, 136 294, 136 297 C 136 294, 139 290, 144 292 C 153 295, 151 307, 136 318 Z" fill="#FF8EC2" />
+  </g>
+
+  <!-- Jejak terbang putus-putus -->
+  <path d="M 92 406 Q 168 448 250 370" fill="none" stroke="#85C2FF" stroke-width="7" stroke-linecap="round" stroke-dasharray="10 14" opacity="0.85" />
+
+  <!-- Bayangan pesawat kertas -->
+  <polygon points="444,196 186,278 266,326 282,394 300,346 364,416" fill="#BA90C4" opacity="0.24" stroke="#BA90C4" stroke-width="14" stroke-linejoin="round" />
+
+  <!-- Outline stiker putih menyatu di belakang pesawat -->
+  <polygon points="444,184 186,266 266,314 282,382 300,334 364,404" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="20" stroke-linejoin="round" />
+
+  <!-- Lipatan dalam (efek 3D origami) -->
+  <polygon points="444,184 266,314 282,382" fill="url(#foldGrad)" />
+  <polygon points="444,184 282,382 300,334" fill="#9AC0FF" />
+
+  <!-- Sayap atas (Pink Sakura) -->
+  <polygon points="444,184 186,266 266,314" fill="url(#wingPink)" />
+
+  <!-- Sayap bawah (Biru Langit) -->
+  <polygon points="444,184 300,334 364,404" fill="url(#wingBlue)" />
+
+  <!-- Kilau bintang anime (4-point sparkles) -->
+  <polygon points="434,116 420,120 416,134 412,120 398,116 412,112 416,98 420,112" fill="#FFFFFF" />
+  <polygon points="104,132 94,135 91,145 88,135 78,132 88,129 91,119 94,129" fill="#FF8EC2" />
+  <polygon points="442,332 433,335 430,344 427,335 418,332 427,329 430,320 433,329" fill="#7AC2FF" />
+  <circle cx="378" cy="96" r="5" fill="#FF98C8" />
+  <circle cx="436" cy="274" r="4.5" fill="#FFFFFF" />
+</svg>
